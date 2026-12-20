@@ -114,6 +114,43 @@ function timeline(items) {
     return `<button class="follow-row" data-edit="${escape(entry.id)}"><span class="date-box">${date.getDate()}<small>${date.toLocaleDateString('tr',{month:'short'})}</small></span><span>${escape(entry.company)}<small>${escape(entry.role)} · ${entry.follow < day() ? 'Gecikti' : entry.follow === day() ? 'Bugün' : formatDay(entry.follow)}</small></span></button>`;
   }).join('');
 }
+const followDayFormat = new Intl.DateTimeFormat('tr-TR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+const followInstructions = {
+  interview:'Son yazışmayı aç ve görüşme tarihini kontrol et.',
+  undelivered:'Teslim hatasını incele ve geçerli bir başvuru kanalı bul.',
+  replied:'Son yanıtı aç ve sıradaki adımı kontrol et.',
+  acknowledged:'Başvuruya yeni bir dönüş gelip gelmediğini kontrol et.'
+};
+function followupPage() {
+  const today=day();
+  const items=followups();
+  if(!items.length) return title('Takip Takvimi')+'<section class="card">'+empty('Planlanmış takip yok. Başvuru düzenleme ekranından takip tarihi ekleyebilirsin.')+'</section>';
+  const groups=new Map();
+  for(const entry of items) {
+    if(!groups.has(entry.follow)) groups.set(entry.follow,[]);
+    groups.get(entry.follow).push(entry);
+  }
+  const overdue=items.filter(entry=>entry.follow<today).length;
+  const dueToday=groups.get(today)?.length ?? 0;
+  return title('Takip Takvimi')+`
+    <div class="follow-summary" aria-label="Takip özeti">
+      <span><strong>${items.length}</strong> planlandı</span>
+      <span><strong>${dueToday}</strong> bugün</span>
+      <span><strong>${overdue}</strong> geciken</span>
+    </div>
+    <div class="follow-calendar">${[...groups].map(([date,group])=>`
+      <section class="card follow-group">
+        <header class="card-head"><h2><time datetime="${escape(date)}">${followDayFormat.format(new Date(date+'T12:00:00'))}</time></h2><span class="muted">${group.length} takip</span></header>
+        <ul>${group.map(entry=>{
+          const firstLine=entry.notes?.split('\n',1)[0];
+          const task=firstLine?.startsWith('Takip planı · ') ? firstLine.slice('Takip planı · '.length) : followInstructions[entry.status] ?? 'Yeni bir dönüş olup olmadığını kontrol et.';
+          return `<li class="follow-task">
+            <div><strong>${escape(entry.company)}</strong> <span class="badge ${entry.status}">${statuses[entry.status]}</span><small>${escape(entry.role)}</small><p>${escape(task)}</p></div>
+            <div class="follow-actions"><button class="ghost" data-edit="${escape(entry.id)}">Düzenle</button><button class="text-link" data-complete-follow="${escape(entry.id)}">Tamamla</button></div>
+          </li>`;
+        }).join('')}</ul>
+      </section>`).join('')}</div>`;
+}
 function dashboard() {
   const stats = [['Toplam başvuru',entries.length,'▤'],['Yanıt bekleyen',entries.filter(e=>e.status==='applied').length,'◷'],['Görüşme',entries.filter(e=>e.status==='interview').length,'◉'],['Teklif',entries.filter(e=>e.status==='offer').length,'◇']];
   const hasSamples = entries.some(entry=>entry.id.startsWith('sample-'));
@@ -173,7 +210,7 @@ function render() {
   });
   if (currentPage==='panel') content.innerHTML = dashboard();
   if (currentPage==='companies') content.innerHTML = companies();
-  if (currentPage==='followups') content.innerHTML = title('Takip takvimi')+`<section class="card">${timeline(followups())}</section>`;
+  if (currentPage==='followups') content.innerHTML = followupPage();
   if (currentPage==='applications') {
     const search = document.querySelector('#search')?.value ?? companyFilter;
     const status = document.querySelector('#status')?.value ?? '';
@@ -228,6 +265,18 @@ content.addEventListener('click',async event=>{
   const button = event.target.closest('button');
   if(!button) return;
   if(button.dataset.edit) openEditor(entries.find(entry=>entry.id===button.dataset.edit));
+  if(button.dataset.completeFollow) {
+    const entry=entries.find(item=>item.id===button.dataset.completeFollow);
+    if(!entry?.follow) return;
+    button.disabled=true;
+    const note=`Takip tamamlandı · ${formatDay(day())} (planlanan ${formatDay(entry.follow)})`;
+    const next=entries.map(item=>item.id===entry.id ? {...item,follow:'',notes:[item.notes,note].filter(Boolean).join('\n\n')} : item);
+    if(await save(next)) {
+      render();
+      notify('Takip tamamlandı.');
+    } else button.disabled=false;
+  }
+
   if(button.dataset.company) { companyFilter=button.dataset.company; location.hash='applications'; }
   if(button.dataset.mail !== undefined) openEditor(null,mailResults[Number(button.dataset.mail)]);
   if(button.hasAttribute('data-clear-samples') && confirm('Tüm örnek kayıtlar temizlensin mi?') && await save(entries.filter(entry=>!entry.id.startsWith('sample-')))) render();
