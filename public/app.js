@@ -23,6 +23,39 @@ try { entries = JSON.parse(localStorage.getItem(storageKey)) ?? samples; }
 catch { entries = samples; }
 let currentPage, activeId, draftMail, companyFilter = '', toastTimer;
 let mailResults = [];
+let panelKey = '', revision, saving = false;
+const access = document.querySelector('#access');
+const accessForm = document.querySelector('#access-form');
+const accessStatus = document.querySelector('#access-status');
+
+function showBoard() {
+  access.hidden=true;
+  document.querySelector('.sidebar').hidden=false;
+  document.querySelector('main').hidden=false;
+  render();
+}
+
+async function loadBoard(key) {
+  const response = await fetch('/api/records',{headers:key ? {Authorization:'Bearer '+key} : {}});
+  const result = await response.json();
+  if (!response.ok) throw new Error(response.status===401 && !key ? 'Devam etmek için pano erişim anahtarını gir.' : result.error);
+  if (result.mode!=='local') {
+    panelKey=key;
+    revision=result.revision;
+    entries=result.entries;
+  }
+  showBoard();
+}
+accessForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=accessForm.querySelector('button');
+  button.disabled=true;
+  try {
+    await loadBoard(accessForm.elements.key.value.trim());
+    accessForm.reset();
+  } catch(error) { accessStatus.textContent=error.message; }
+  finally { button.disabled=false; }
+});
 const escape = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const options = Object.entries(statuses).map(([id,label])=>`<option value="${id}">${label}</option>`).join('');
 form.elements.status.innerHTML = options;
@@ -32,7 +65,27 @@ function notify(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(()=>{ toast.textContent = ''; },4000);
 }
-function save(next) {
+async function save(next) {
+  if (saving) return false;
+  if (panelKey) {
+    saving=true;
+    try {
+      const response=await fetch('/api/records',{
+        method:'PUT',headers:{'Content-Type':'application/json',Authorization:'Bearer '+panelKey},
+        body:JSON.stringify({revision,entries:next})
+      });
+      const result=await response.json();
+      if (!response.ok) {
+        if(response.status===409) await loadBoard(panelKey);
+        notify(result.error);
+        return false;
+      }
+      revision=result.revision;
+      entries=next;
+      return true;
+    } catch { notify('Kayıt Neon’a gönderilemedi.'); return false; }
+    finally { saving=false; }
+  }
   try { localStorage.setItem(storageKey,JSON.stringify(next)); }
   catch { notify('Tarayıcı kayıt yapamadı. Depolama alanını kontrol et.'); return false; }
   entries = next;
@@ -82,7 +135,7 @@ function companies() {
 function mailPage() {
   return title('iCloud Mail') + `<section class="card"><form class="mail-form" id="mail-form">
     <h2>Başvuru iletilerini bul</h2><p class="hint">Gelen kutusundaki iletileri konuya göre ara ve seçtiğin iletiden bir başvuru oluştur.</p>
-    <label>Pano erişim anahtarı<input name="key" type="password" required autocomplete="off"></label>
+    ${panelKey ? '' : '<label>Pano erişim anahtarı<input name="key" type="password" required autocomplete="off"></label>'}
     <label>Arama terimi<input name="query" maxlength="100" placeholder="Örn. mülakat"></label>
     <p class="hint">Arama terimini boş bırakırsan yaygın başvuru ifadeleri kullanılır.</p>
     <button class="primary">İletileri bul</button><p class="hint" role="status" id="mail-status"></p>
@@ -147,14 +200,14 @@ function openEditor(entry, message) {
 }
 document.querySelector('#new').addEventListener('click',()=>openEditor());
 document.querySelector('#close').addEventListener('click',()=>editor.close());
-document.querySelector('#remove').addEventListener('click',()=>{
-  if (!confirm('Bu başvuru silinsin mi?') || !save(entries.filter(entry=>entry.id!==activeId))) return;
+document.querySelector('#remove').addEventListener('click',async ()=>{
+  if (!confirm('Bu başvuru silinsin mi?') || !await save(entries.filter(entry=>entry.id!==activeId))) return;
   editor.close();
   if (currentPage==='mail') showMailResults();
   else render();
   notify('Başvuru silindi.');
 });
-form.addEventListener('submit',event=>{
+form.addEventListener('submit',async event=>{
   event.preventDefault();
   const fields = Object.fromEntries([...new FormData(form)].map(([name,value])=>[name,value.trim()]));
   if (!fields.company || !fields.role) { notify('Şirket ve pozisyon alanlarını doldur.'); return; }
@@ -165,19 +218,19 @@ form.addEventListener('submit',event=>{
     entry.mailId=draftMail.id;
   }
   const next = existing ? entries.map(item=>item.id===activeId ? entry : item) : [entry,...entries];
-  if(!save(next)) return;
+  if(!await save(next)) return;
   editor.close();
   if (currentPage==='mail') showMailResults();
   else render();
   notify('Başvuru kaydedildi.');
 });
-content.addEventListener('click',event=>{
+content.addEventListener('click',async event=>{
   const button = event.target.closest('button');
   if(!button) return;
   if(button.dataset.edit) openEditor(entries.find(entry=>entry.id===button.dataset.edit));
   if(button.dataset.company) { companyFilter=button.dataset.company; location.hash='applications'; }
   if(button.dataset.mail !== undefined) openEditor(null,mailResults[Number(button.dataset.mail)]);
-  if(button.hasAttribute('data-clear-samples') && confirm('Tüm örnek kayıtlar temizlensin mi?') && save(entries.filter(entry=>!entry.id.startsWith('sample-')))) render();
+  if(button.hasAttribute('data-clear-samples') && confirm('Tüm örnek kayıtlar temizlensin mi?') && await save(entries.filter(entry=>!entry.id.startsWith('sample-')))) render();
 });
 content.addEventListener('input',event=>{ if(event.target.id==='search') filterApplications(); });
 content.addEventListener('change',event=>{ if(event.target.id==='status') filterApplications(); });
@@ -187,8 +240,8 @@ content.addEventListener('submit',async event=>{
   const mailForm = event.target;
   const button = mailForm.querySelector('button');
   const status = mailForm.querySelector('#mail-status');
-  const key = mailForm.elements.key.value;
-  mailForm.elements.key.value='';
+  const key = panelKey || mailForm.elements.key.value;
+  if(mailForm.elements.key) mailForm.elements.key.value='';
   button.disabled=true;
   status.textContent='iCloud Mail aranıyor…';
   mailResults=[];
@@ -206,9 +259,10 @@ content.addEventListener('submit',async event=>{
 });
 window.addEventListener('hashchange',()=>{
   if (currentPage==='mail') mailResults=[];
-  render();
+  if(access.hidden) render();
 });
-render();
+loadBoard('').catch(error=>{ accessStatus.textContent=error.message; })
+  .finally(()=>{ accessForm.querySelector('button').disabled=false; });
 
 document.querySelector('#import-records').addEventListener('change',async event=>{
   const file = event.target.files[0];
@@ -228,7 +282,7 @@ document.querySelector('#import-records').addEventListener('change',async event=
     }
     for(const entry of entries) additions.delete(entry.id);
     if (!additions.size) { notify('Eklenecek yeni kayıt bulunamadı.'); return; }
-    if(save([...entries.filter(entry=>!entry.id.startsWith('sample-')),...additions.values()])) {
+    if(await save([...entries.filter(entry=>!entry.id.startsWith('sample-')),...additions.values()])) {
       location.hash='applications';
       render();
       notify(additions.size+' başvuru aktarıldı.');

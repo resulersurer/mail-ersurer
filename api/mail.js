@@ -1,8 +1,7 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { panelAuthorized } from '../lib/panel-access.js';
 import { ImapFlow } from 'imapflow';
 
 const terms = ['başvuru','mülakat','iş görüşmesi','application','interview','job offer'];
-const digest = value => createHash('sha256').update(value).digest();
 
 export default async function mail(req,res) {
   res.setHeader('Cache-Control','no-store');
@@ -14,7 +13,7 @@ export default async function mail(req,res) {
   if (!ICLOUD_USER || !ICLOUD_APP_PASSWORD || !PANEL_ACCESS_KEY || PANEL_ACCESS_KEY.length < 32) {
     return res.status(503).json({error:'iCloud Mail erişimi henüz yapılandırılmadı.'});
   }
-  if (!timingSafeEqual(digest(req.headers.authorization ?? ''),digest('Bearer '+PANEL_ACCESS_KEY))) {
+  if (!panelAuthorized(req,PANEL_ACCESS_KEY)) {
     return res.status(401).json({error:'Pano erişim anahtarı geçersiz.'});
   }
   const rawQuery = req.body?.query;

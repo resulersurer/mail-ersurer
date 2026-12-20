@@ -7,7 +7,16 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<aside class="sidebar">
+<section id="access" class="access-screen">
+  <form id="access-form" class="card access-card">
+    <span class="brand-icon" aria-hidden="true">↗</span>
+    <h1>Kariyer Panosu</h1>
+    <p class="hint" id="access-status" role="status">Pano bağlantısı kontrol ediliyor…</p>
+    <label> Pano erişim anahtarı<input name="key" type="password" required autocomplete="current-password"></label>
+    <button class="primary" disabled>Panoyu aç</button>
+  </form>
+</section>
+<aside class="sidebar" hidden>
   <a href="#panel" class="brand"><span class="brand-icon">↗</span><span>Kariyer<span class="brand-accent">Panosu</span><small>KİŞİSEL ÇALIŞMA ALANI</small></span></a>
   <nav aria-label="Çalışma alanı">
     <a data-page="panel" href="#panel"><span>◈</span> Genel bakış</a>
@@ -17,7 +26,7 @@
   </nav>
   <div class="sidebar-bottom"><a href="#mail" data-page="mail"><span>✉</span> iCloud Mail</a><div class="profile"><span class="avatar">K</span><div>Kişisel pano<small>Başvuru takibi</small></div></div></div>
 </aside>
-<main>
+<main hidden>
   <header class="topbar"><span>Çalışma alanı <span class="slash">/</span> <strong id="breadcrumb"></strong></span><div class="header-actions"><label class="import-button">Dosyadan aktar<input id="import-records" type="file" accept=".json,application/json"></label><button class="primary" id="new">＋ Yeni başvuru</button></div></header>
   <div class="content" id="content"></div>
 </main>
