@@ -1,4 +1,4 @@
-const statuses = { saved:'İlgileniyorum', applied:'Başvuruldu', interview:'Görüşme', offer:'Teklif', rejected:'Olumsuz' };
+const statuses = { saved:'İlgileniyorum', applied:'Başvuruldu', interview:'Görüşme', offer:'Teklif', rejected:'Olumsuz', replied:'Yanıt alındı', acknowledged:'Otomatik yanıt', undelivered:'Teslim sorunu' };
 const pages = { panel:'Genel bakış', applications:'Başvurular', companies:'Şirketler', followups:'Takip takvimi', mail:'iCloud Mail' };
 const content = document.querySelector('#content');
 const editor = document.querySelector('#editor');
@@ -52,7 +52,7 @@ function companyTile(name) {
 function table(items) {
   if (!items.length) return empty('Gösterilecek başvuru yok.');
   return `<div class="table-wrap"><table><thead><tr><th>Şirket</th><th>Pozisyon</th><th>Durum</th><th>Tarih</th><th><span class="muted">İşlem</span></th></tr></thead><tbody>${items.map(entry=>`
-    <tr><td>${companyTile(entry.company)}</td><td>${escape(entry.role)}<small>${escape(entry.source)}</small></td><td><span class="badge ${entry.status}">${statuses[entry.status]}</span></td><td class="muted">${formatDay(entry.date)}</td><td><button class="text-link" data-edit="${escape(entry.id)}">Düzenle</button></td></tr>`).join('')}</tbody></table></div>`;
+    <tr><td>${companyTile(entry.company)}</td><td>${escape(entry.role)}<small>${escape(entry.source)}</small></td><td><span class="badge ${entry.status}">${statuses[entry.status]}</span></td><td class="muted">${formatDay(entry.date)}${entry.sentAt ? `<small>${escape(entry.sentAt.slice(11,19))} TSİ</small>` : ''}</td><td><button class="text-link" data-edit="${escape(entry.id)}">Düzenle</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function timeline(items) {
   if (!items.length) return empty('Planlanmış takip bulunmuyor.');
@@ -209,3 +209,29 @@ window.addEventListener('hashchange',()=>{
   render();
 });
 render();
+
+document.querySelector('#import-records').addEventListener('change',async event=>{
+  const file = event.target.files[0];
+  event.target.value='';
+  if (!file) return;
+  try {
+    const data=JSON.parse(await file.text());
+    if (data.version!==1 || !Array.isArray(data.records) || data.records.length>5000) throw new Error();
+    const additions=new Map();
+    for (const row of data.records) {
+      const {id,company,role,status,date,sentAt,notes}=row;
+      if (![id,company,role,date,notes].every(value=>typeof value==='string') || !id.startsWith('icloud-history:') ||
+          !company.trim() || !role.trim() || !Object.hasOwn(statuses,status) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) ||
+          (sentAt && (typeof sentAt!=='string' || Number.isNaN(Date.parse(sentAt))))) throw new Error();
+      additions.set(id,{id,company,role,status,date,sentAt,notes,source:'iCloud Mail',follow:''});
+    }
+    for(const entry of entries) additions.delete(entry.id);
+    if (!additions.size) { notify('Eklenecek yeni kayıt bulunamadı.'); return; }
+    if(save([...entries.filter(entry=>!entry.id.startsWith('sample-')),...additions.values()])) {
+      location.hash='applications';
+      render();
+      notify(additions.size+' başvuru aktarıldı.');
+    }
+  } catch { notify('Başvuru dosyası okunamadı veya biçimi geçersiz.'); }
+});
